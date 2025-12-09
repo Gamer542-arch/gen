@@ -1,6 +1,169 @@
-<h1 src="images/background.png">  </h1>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Background Text Editor</title>
     <style>
-        body {
-            
+        :root{ --overlay-bg: rgba(0,0,0,0.45); --accent:#fff }
+        html,body{height:100%;margin:0}
+        body{
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            background-image: url('images/background.png');
+            background-size: cover; background-position: center; background-repeat: no-repeat;
+            position:relative; overflow:hidden; padding:1rem; box-sizing:border-box;
         }
+
+        /* Toolbar */
+        .toolbar{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:.5rem;padding:.5rem;background:rgba(0,0,0,0.45);border-radius:8px;z-index:60}
+        .tool-btn, .tool-select, .tool-input{background:transparent;border:1px solid rgba(255,255,255,0.15);color:var(--accent);padding:.4rem .6rem;border-radius:6px}
+        .tool-btn.active{background:rgba(255,255,255,0.12)}
+
+        /* Overlay (editable) */
+        #overlayText{
+            position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+            background:var(--overlay-bg); color:var(--accent); padding:1rem 1.25rem; border-radius:10px;
+            min-width:160px; max-width:90%; box-shadow:0 6px 18px rgba(0,0,0,0.25);
+            font-size:32px; text-align:center; line-height:1.1; cursor:move; z-index:50; user-select:none;
+        }
+        #overlayText[contenteditable="true"]{ user-select:text; cursor:text }
+
+        .controls-bottom{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;display:flex;gap:.5rem;align-items:center}
+        .info{color:rgba(255,255,255,0.85); font-size:.9rem}
+
+        @media (max-width:480px){ .toolbar{flex-wrap:wrap;padding:.4rem} #overlayText{font-size:20px} }
     </style>
+</head>
+<body>
+
+    <div class="toolbar" role="toolbar" aria-label="Text editor toolbar">
+        <button id="editToggle" class="tool-btn" title="Toggle edit">Edit</button>
+        <button id="boldBtn" class="tool-btn" title="Bold">B</button>
+        <button id="italicBtn" class="tool-btn" title="Italic">I</button>
+        <button id="underlineBtn" class="tool-btn" title="Underline">U</button>
+        <select id="fontSelect" class="tool-select" title="Font">
+            <option value="system">System</option>
+            <option value="Arial, Helvetica, sans-serif">Arial</option>
+            <option value="'Times New Roman', Times, serif">Times</option>
+            <option value="'Courier New', Courier, monospace">Courier</option>
+        </select>
+        <input id="colorInput" class="tool-input" type="color" value="#ffffff" title="Color">
+        <input id="sizeInput" class="tool-input" type="range" min="14" max="120" value="32" title="Size">
+        <button id="alignLeft" class="tool-btn" title="Align left">L</button>
+        <button id="alignCenter" class="tool-btn active" title="Align center">C</button>
+        <button id="alignRight" class="tool-btn" title="Align right">R</button>
+        <button id="downloadBtn" class="tool-btn" title="Download PNG">Download</button>
+    </div>
+
+    <div id="overlayText" contenteditable="false">Your text here</div>
+
+    <div class="controls-bottom">
+        <div class="info">Tip: Click "Edit" then type. Drag to reposition.</div>
+    </div>
+
+    <script>
+        // Elements
+        const overlay = document.getElementById('overlayText');
+        const editToggle = document.getElementById('editToggle');
+        const boldBtn = document.getElementById('boldBtn');
+        const italicBtn = document.getElementById('italicBtn');
+        const underlineBtn = document.getElementById('underlineBtn');
+        const fontSelect = document.getElementById('fontSelect');
+        const colorInput = document.getElementById('colorInput');
+        const sizeInput = document.getElementById('sizeInput');
+        const alignLeft = document.getElementById('alignLeft');
+        const alignCenter = document.getElementById('alignCenter');
+        const alignRight = document.getElementById('alignRight');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        // Toggle content editable
+        editToggle.addEventListener('click', ()=>{
+            const editing = overlay.getAttribute('contenteditable') === 'true';
+            overlay.setAttribute('contenteditable', editing ? 'false' : 'true');
+            editToggle.classList.toggle('active', !editing);
+            if(!editing){ overlay.focus(); placeCursorToEnd(overlay); }
+        });
+
+        function placeCursorToEnd(el){
+            const range = document.createRange(); const sel = window.getSelection();
+            range.selectNodeContents(el); range.collapse(false); sel.removeAllRanges(); sel.addRange(range);
+        }
+
+        // Styling controls
+        boldBtn.addEventListener('click', ()=>{ document.execCommand('bold'); });
+        italicBtn.addEventListener('click', ()=>{ document.execCommand('italic'); });
+        underlineBtn.addEventListener('click', ()=>{ document.execCommand('underline'); });
+
+        fontSelect.addEventListener('change', ()=>{ overlay.style.fontFamily = fontSelect.value === 'system' ? '' : fontSelect.value; });
+        colorInput.addEventListener('input', ()=>{ overlay.style.color = colorInput.value; });
+        sizeInput.addEventListener('input', ()=>{ overlay.style.fontSize = sizeInput.value + 'px'; });
+
+        alignLeft.addEventListener('click', ()=>{ overlay.style.textAlign='left'; setAlignActive(alignLeft); });
+        alignCenter.addEventListener('click', ()=>{ overlay.style.textAlign='center'; setAlignActive(alignCenter); });
+        alignRight.addEventListener('click', ()=>{ overlay.style.textAlign='right'; setAlignActive(alignRight); });
+        function setAlignActive(btn){ [alignLeft,alignCenter,alignRight].forEach(b=>b.classList.remove('active')); btn.classList.add('active'); }
+
+        // Dragging (pointer events)
+        let dragging = false, startX=0, startY=0, startLeft=0, startTop=0;
+        overlay.addEventListener('pointerdown', (e)=>{
+            // Only start drag when not editing text
+            if(overlay.getAttribute('contenteditable') === 'true') return;
+            dragging = true; overlay.setPointerCapture(e.pointerId);
+            const rect = overlay.getBoundingClientRect();
+            startX = e.clientX; startY = e.clientY; startLeft = rect.left; startTop = rect.top;
+            // remove transform so we can set left/top positions
+            overlay.style.transform = '';
+            overlay.style.left = rect.left + 'px'; overlay.style.top = rect.top + 'px';
+        });
+        window.addEventListener('pointermove', (e)=>{
+            if(!dragging) return;
+            const dx = e.clientX - startX; const dy = e.clientY - startY;
+            overlay.style.left = (startLeft + dx) + 'px'; overlay.style.top = (startTop + dy) + 'px';
+        });
+        window.addEventListener('pointerup', (e)=>{ if(dragging){ dragging=false; try{ overlay.releasePointerCapture(e.pointerId);}catch(e){} } });
+
+        // Download: render background + overlay to canvas
+        downloadBtn.addEventListener('click', async ()=>{
+            const bgUrl = getComputedStyle(document.body).backgroundImage.replace(/url\(("|')?(.*?)("|')?\)/,'$2');
+            const img = new Image(); img.crossOrigin = 'anonymous'; img.src = bgUrl;
+            await img.decode().catch(()=>{});
+            // canvas at displayed size
+            const w = document.body.clientWidth; const h = document.body.clientHeight;
+            const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            // draw bg stretched to fill
+            if(img && img.complete) ctx.drawImage(img, 0,0, w, h);
+            else ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#000', ctx.fillRect(0,0,w,h);
+
+            // draw text
+            const rect = overlay.getBoundingClientRect();
+            const bodyRect = document.body.getBoundingClientRect();
+            const left = rect.left - bodyRect.left; const top = rect.top - bodyRect.top;
+            // set font
+            const style = getComputedStyle(overlay);
+            const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            ctx.font = font; ctx.fillStyle = style.color; ctx.textAlign = style.textAlign === 'center' ? 'center' : style.textAlign === 'right' ? 'right' : 'left';
+            ctx.textBaseline = 'top';
+
+            // handle multi-line: split on lines
+            const lines = overlay.innerText.split('\n');
+            const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.15;
+            const x = ctx.textAlign === 'center' ? left + rect.width/2 : ctx.textAlign === 'right' ? left + rect.width : left + 4;
+            for(let i=0;i<lines.length;i++){
+                ctx.fillText(lines[i], x, top + i*lineHeight + 4);
+            }
+
+            // download
+            const url = canvas.toDataURL('image/png');
+            const a = document.createElement('a'); a.href = url; a.download = 'image-with-text.png'; a.click();
+        });
+
+        // initialize defaults
+        overlay.style.fontSize = sizeInput.value + 'px'; overlay.style.color = colorInput.value;
+
+        // Accessibility: allow Enter key to toggle edit
+        editToggle.addEventListener('keydown', (e)=>{ if(e.key==='Enter') editToggle.click(); });
+    </script>
+
+</body>
+</html>
